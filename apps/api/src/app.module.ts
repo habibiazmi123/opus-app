@@ -1,16 +1,47 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { BullModule } from '@nestjs/bullmq';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { PrismaModule } from './prisma/prisma.module';
+import { AuthModule } from './auth/auth.module';
+import { UsersModule } from './users/users.module';
+import { StorageModule } from './storage/storage.module';
+import { ProjectsModule } from './projects/projects.module';
+import { ClipsModule } from './clips/clips.module';
+import { QueueModule } from './queue/queue.module';
+import { EventsModule } from './events/events.module';
+import { WorkerModule } from './queue/worker.module';
+import { WinstonLogger } from './logger/logger.service';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: '../../.env',
+      envFilePath: '.env',
     }),
+    BullModule.forRootAsync({
+      imports: [ConfigModule],
+      useFactory: async (configService: ConfigService) => ({
+        connection: {
+          host: configService.get('REDIS_HOST', 'localhost'),
+          port: configService.get('REDIS_PORT', 6379),
+        },
+      }),
+      inject: [ConfigService],
+    }),
+    PrismaModule,
+    AuthModule,
+    UsersModule,
+    StorageModule,
+    ProjectsModule,
+    ClipsModule,
+    QueueModule,
+    WorkerModule,
+    EventsModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, WinstonLogger],
+  exports: [WinstonLogger]
 })
 export class AppModule {}

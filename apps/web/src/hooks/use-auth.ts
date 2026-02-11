@@ -65,7 +65,6 @@ export function useRegisterMutation() {
 
   return useMutation({
     mutationFn: async (data: CreateUserDto) => {
-      // Register then auto-login
       await authApi.register(data);
       const loginResponse = await authApi.login({
         email: data.email,

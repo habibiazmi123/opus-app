@@ -12,6 +12,7 @@ import {
   Menu,
 } from 'lucide-react';
 import { useState } from 'react';
+import { useLogoutMutation } from '@/hooks/use-auth';
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
@@ -23,6 +24,8 @@ const navigation = [
 export function Sidebar() {
   const pathname = usePathname();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  const { mutate: logout } = useLogoutMutation()
 
   return (
     <>
@@ -79,8 +82,7 @@ export function Sidebar() {
           <div className="p-4 border-t border-border">
             <button
               onClick={() => {
-                // Handle logout
-                console.log('Logout clicked');
+                logout()
               }}
               className="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
             >

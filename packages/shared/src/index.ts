@@ -24,21 +24,25 @@ export interface AuthResponse {
 }
 
 // Project types
-export enum SourceType {
-  UPLOAD = 'UPLOAD',
-  YOUTUBE = 'YOUTUBE',
-}
+export const SourceType = {
+  UPLOAD: 'UPLOAD',
+  YOUTUBE: 'YOUTUBE',
+} as const;
 
-export enum ProcessingStatus {
-  QUEUED = 'QUEUED',
-  DOWNLOADING = 'DOWNLOADING',
-  TRANSCRIBING = 'TRANSCRIBING',
-  ANALYZING = 'ANALYZING',
-  GENERATING_CLIPS = 'GENERATING_CLIPS',
-  RENDERING = 'RENDERING',
-  COMPLETED = 'COMPLETED',
-  FAILED = 'FAILED',
-}
+export type SourceType = typeof SourceType[keyof typeof SourceType];
+
+export const ProcessingStatus = {
+  QUEUED: 'QUEUED',
+  DOWNLOADING: 'DOWNLOADING',
+  TRANSCRIBING: 'TRANSCRIBING',
+  ANALYZING: 'ANALYZING',
+  GENERATING_CLIPS: 'GENERATING_CLIPS',
+  RENDERING: 'RENDERING',
+  COMPLETED: 'COMPLETED',
+  FAILED: 'FAILED',
+} as const;
+
+export type ProcessingStatus = typeof ProcessingStatus[keyof typeof ProcessingStatus];
 
 export interface Project {
   id: string;
@@ -66,12 +70,19 @@ export interface CreateProjectDto {
   sourceUrl?: string;
 }
 
-// Clip types
-export enum AspectRatio {
-  VERTICAL_9_16 = 'VERTICAL_9_16',
-  SQUARE_1_1 = 'SQUARE_1_1',
-  HORIZONTAL_16_9 = 'HORIZONTAL_16_9',
+export interface UpdateProjectDto {
+  title?: string;
+  description?: string;
 }
+
+// Clip types
+export const AspectRatio = {
+  VERTICAL_9_16: 'VERTICAL_9_16',
+  SQUARE_1_1: 'SQUARE_1_1',
+  HORIZONTAL_16_9: 'HORIZONTAL_16_9',
+} as const;
+
+export type AspectRatio = typeof AspectRatio[keyof typeof AspectRatio];
 
 export interface Clip {
   id: string;
