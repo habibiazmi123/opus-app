@@ -2,10 +2,13 @@
 
 import { useState, useRef } from 'react';
 import { Upload, X, FileVideo, Youtube } from 'lucide-react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { cn, formatFileSize } from '@/lib/utils';
-import { projectApi } from '@/lib/api/projects';
 import { SourceType } from '@viralclip/shared';
 import { useRouter } from 'next/navigation';
+import { youtubeUrlSchema, type YoutubeUrlSchema } from '@/lib/schemas';
+import { useCreateProjectMutation, useUploadVideoMutation } from '@/hooks/use-projects';
 
 interface VideoUploaderProps {
   onUploadStart?: () => void;
@@ -22,10 +25,25 @@ export function VideoUploader({
   const [isDragging, setIsDragging] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [isUploading, setIsUploading] = useState(false);
-  const [youtubeUrl, setYoutubeUrl] = useState('');
   const [activeTab, setActiveTab] = useState<'upload' | 'youtube'>('upload');
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Mutations
+  const createProjectMutation = useCreateProjectMutation({ navigateOnSuccess: false });
+  const uploadVideoMutation = useUploadVideoMutation();
+
+  const isUploading = createProjectMutation.isPending || uploadVideoMutation.isPending;
+
+  // Form for YouTube URL
+  const {
+    register: registerYoutube,
+    handleSubmit: handleSubmitYoutube,
+    formState: { errors: youtubeErrors, isValid: isYoutubeValid },
+    reset: resetYoutube,
+  } = useForm<YoutubeUrlSchema>({
+    resolver: zodResolver(youtubeUrlSchema),
+    mode: 'onChange',
+  });
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -63,26 +81,25 @@ export function VideoUploader({
     setFile(file);
   };
 
-  const handleUpload = async () => {
-    if (!file && !youtubeUrl) return;
+  const handleFileUpload = async () => {
+    if (!file) return;
 
-    setIsUploading(true);
     onUploadStart?.();
 
     try {
       // Create project first
-      const project = await projectApi.create({
-        title: file ? file.name : 'YouTube Video',
-        sourceType: file ? SourceType.UPLOAD : SourceType.YOUTUBE,
-        sourceUrl: youtubeUrl || undefined,
+      const project = await createProjectMutation.mutateAsync({
+        title: file.name,
+        sourceType: SourceType.UPLOAD,
       });
 
-      if (file) {
-        // Upload video
-        await projectApi.uploadVideo(file, (progress) => {
+      // Upload video
+      await uploadVideoMutation.mutateAsync({
+        file,
+        onProgress: (progress) => {
           setUploadProgress(progress);
-        });
-      }
+        },
+      });
 
       onUploadComplete?.(project.id);
       router.push(`/dashboard/project/${project.id}`);
@@ -90,8 +107,27 @@ export function VideoUploader({
       console.error(error);
       const errorMessage = error instanceof Error ? error.message : 'Upload failed';
       onUploadError?.(errorMessage);
-      setIsUploading(false);
       setUploadProgress(0);
+    }
+  };
+
+  const onYoutubeSubmit = async (data: YoutubeUrlSchema) => {
+    onUploadStart?.();
+    
+    try {
+        const project = await createProjectMutation.mutateAsync({
+            title: 'YouTube Video', // Backend should probably fetch title from URL
+            sourceType: SourceType.YOUTUBE,
+            sourceUrl: data.youtubeUrl,
+          });
+
+        onUploadComplete?.(project.id);
+        router.push(`/dashboard/project/${project.id}`);
+        resetYoutube();
+    } catch (error) {
+        console.error(error);
+        const errorMessage = error instanceof Error ? error.message : 'Import failed';
+        onUploadError?.(errorMessage);
     }
   };
 
@@ -197,7 +233,7 @@ export function VideoUploader({
                 </div>
               ) : (
                 <button
-                  onClick={handleUpload}
+                  onClick={handleFileUpload}
                   className="w-full py-2 bg-primary text-background font-semibold rounded-lg hover:bg-primary/90 transition-colors"
                 >
                   Start Upload
@@ -210,7 +246,7 @@ export function VideoUploader({
 
       {/* YouTube Tab */}
       {activeTab === 'youtube' && (
-        <div className="space-y-6">
+        <form onSubmit={handleSubmitYoutube(onYoutubeSubmit)} className="space-y-6">
           <div className="space-y-2">
             <label htmlFor="youtube-url" className="text-sm font-medium">
               YouTube Video URL
@@ -220,23 +256,29 @@ export function VideoUploader({
                 id="youtube-url"
                 type="text"
                 placeholder="https://www.youtube.com/watch?v=..."
-                value={youtubeUrl}
-                onChange={(e) => setYoutubeUrl(e.target.value)}
-                className="flex-1 h-10 px-3 rounded-md border border-input bg-background text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                className={cn(
+                    "flex-1 h-10 px-3 rounded-md border text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500",
+                    youtubeErrors.youtubeUrl ? "border-red-500 bg-red-50 text-red-900 placeholder:text-red-300" : "border-input bg-background"
+                )}
+                {...registerYoutube('youtubeUrl')}
               />
               <button 
-                onClick={handleUpload}
-                disabled={!youtubeUrl || isUploading}
+                type="submit"
+                disabled={!isYoutubeValid || isUploading}
                 className="px-4 py-2 bg-red-600 text-white font-medium rounded-md hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isUploading ? 'Importing...' : 'Import'}
               </button>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Paste a link to a public YouTube video to import it directly.
-            </p>
+            {youtubeErrors.youtubeUrl ? (
+                <p className="text-sm text-red-500">{youtubeErrors.youtubeUrl.message}</p>
+            ) : (
+                <p className="text-xs text-muted-foreground">
+                    Paste a link to a public YouTube video to import it directly.
+                </p>
+            )}
           </div>
-        </div>
+        </form>
       )}
     </div>
   );
