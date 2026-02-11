@@ -9,7 +9,7 @@ import { cn, formatDuration } from '@/lib/utils';
 // But for MVP, HTML5 video with custom controls is cleaner and lighter
 
 interface VideoPlayerProps {
-  src: string;
+  src?: string;
   poster?: string;
   className?: string;
   autoPlay?: boolean;

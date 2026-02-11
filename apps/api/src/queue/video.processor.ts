@@ -24,35 +24,38 @@ export class VideoProcessor extends WorkerHost {
     const { projectId } = job.data;
 
     try {
+        await this.sleep(10000);
+
         // 1. Update status to DOWNLOADING
-        await this.updateStatus(projectId, ProcessingStatus.DOWNLOADING, 10);
+        await this.updateStatus(projectId, ProcessingStatus.DOWNLOADING, 20, 'Downloading video...');
         await this.sleep(2000);
 
         // 2. Update status to TRANSCRIBING
-        await this.updateStatus(projectId, ProcessingStatus.TRANSCRIBING, 30);
+        await this.updateStatus(projectId, ProcessingStatus.TRANSCRIBING, 40, 'Transcribing audio...');
         await this.sleep(3000);
 
         // 3. Update status to ANALYZING
-        await this.updateStatus(projectId, ProcessingStatus.ANALYZING, 60);
+        await this.updateStatus(projectId, ProcessingStatus.ANALYZING, 60, 'Analyzing content...');
         await this.sleep(3000);
 
         // 4. Update status to GENERATING_CLIPS
-        await this.updateStatus(projectId, ProcessingStatus.GENERATING_CLIPS, 80);
+        await this.updateStatus(projectId, ProcessingStatus.GENERATING_CLIPS, 80, 'Generating clips...');
         await this.sleep(2000);
 
         // 5. Update status to COMPLETED
-        await this.updateStatus(projectId, ProcessingStatus.COMPLETED, 100);
+        await this.updateStatus(projectId, ProcessingStatus.COMPLETED, 100, 'Processing complete!');
         
         this.logger.log(`Job ${job.id} completed`);
     } catch (error) {
         this.logger.error(`Job ${job.id} failed`, error);
-        await this.updateStatus(projectId, ProcessingStatus.FAILED, 0);
+        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+        await this.updateStatus(projectId, ProcessingStatus.FAILED, 0, errorMessage);
     }
   }
 
-  private async updateStatus(projectId: string, status: ProcessingStatus, progress: number) {
-      await this.projectsService.updateStatus(projectId, status, progress);
-      this.eventsGateway.emitProjectUpdate(projectId, { status, progress });
+  private async updateStatus(projectId: string, status: ProcessingStatus, progress: number, message?: string) {
+      const project = await this.projectsService.updateStatus(projectId, status, progress);
+      this.eventsGateway.emitProjectUpdate(projectId, { status, progress, message: message || '' }, project.userId);
   }
   
   private sleep(ms: number) {

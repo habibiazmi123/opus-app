@@ -57,13 +57,11 @@ export class ProjectsService {
     ]);
 
     return {
-      items: items as unknown as Project[],
-      meta: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
+      data: items as unknown as Project[],
+      total,
+      page,
+      pageSize: limit,
+      totalPages: Math.ceil(total / limit),
     };
   }
 

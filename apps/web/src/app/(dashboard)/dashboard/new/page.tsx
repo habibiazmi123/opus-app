@@ -1,3 +1,5 @@
+import { VideoUploaderWrapper } from '@/components/upload/video-uploader-wrapper';
+
 export default function NewProjectPage() {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -13,7 +15,7 @@ export default function NewProjectPage() {
         {/* We use a client wrapper for the uploader since it uses browser APIs */}
         <div className="mt-4">
            {/* Client component will be mounted here */}
-           <ClientUploaderWrapper />
+           <VideoUploaderWrapper />
         </div>
       </div>
       
@@ -45,15 +47,3 @@ export default function NewProjectPage() {
   );
 }
 
-// Importing the actual uploader dynamically to avoid SSR issues if any 
-// (though VideoUploader uses 'use client' so simple import is fine too)
-import { VideoUploader } from '@/components/upload/video-uploader';
-
-function ClientUploaderWrapper() {
-  return (
-    <VideoUploader 
-      onUploadStart={() => console.log('Started')} 
-      onUploadComplete={(id) => console.log('Completed', id)} 
-    />
-  );
-}

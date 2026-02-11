@@ -61,13 +61,15 @@ export function useUploadVideoMutation() {
 
   return useMutation({
     mutationFn: async ({
+      projectId,
       file,
       onProgress,
     }: {
+      projectId: string;
       file: File;
       onProgress?: (progress: number) => void;
     }) => {
-      return projectApi.uploadVideo(file, onProgress);
+      return projectApi.uploadVideo(projectId, file, onProgress);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: projectKeys.all });

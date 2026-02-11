@@ -3,7 +3,7 @@ import type { Clip, UpdateClipDto } from '@viralclip/shared';
 
 export const clipApi = {
   getByProjectId: (projectId: string) =>
-    apiClient.get<Clip[]>(`/projects/${projectId}/clips`),
+    apiClient.get<Clip[]>('/clips', { params: { projectId } }),
 
   getById: (id: string) => apiClient.get<Clip>(`/clips/${id}`),
 

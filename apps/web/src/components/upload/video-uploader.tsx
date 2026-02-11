@@ -95,6 +95,7 @@ export function VideoUploader({
 
       // Upload video
       await uploadVideoMutation.mutateAsync({
+        projectId: project.id,
         file,
         onProgress: (progress) => {
           setUploadProgress(progress);

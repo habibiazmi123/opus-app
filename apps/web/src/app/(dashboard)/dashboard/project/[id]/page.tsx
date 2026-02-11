@@ -1,71 +1,50 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { projectApi } from '@/lib/api/projects';
 import { clipApi } from '@/lib/api/clips';
+import { useSocket } from '@/hooks/use-socket';
 import { ProcessingStatus } from '@/components/ui/processing-status';
 import { VideoPlayer } from '@/components/video/video-player';
 import { ClipCard } from '@/components/clips/clip-card';
 import { Loader2, ArrowLeft, RefreshCw, Calendar, Clock } from 'lucide-react';
 import Link from 'next/link';
-import { formatDuration, formatFileSize } from '@/lib/utils';
-import type { Project, Clip } from '@viralclip/shared';
-
-// Mock data for development until backend is ready
-// This allows us to see the UI populated
-const MOCK_PROJECT: Project = {
-  id: 'mock-1',
-  userId: 'user-1',
-  title: 'Alex Hormozi Podcast Interview',
-  description: 'Interview about business scaling and acquisition',
-  sourceType: 'UPLOAD' as any,
-  sourceUrl: null,
-  videoUrl: 'https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-  thumbnailUrl: null,
-  duration: 600,
-  status: 'COMPLETED' as any,
-  progress: 100,
-  errorMessage: null,
-  transcription: null,
-  metadata: null,
-  createdAt: new Date(),
-  updatedAt: new Date(),
-};
-
-const MOCK_CLIPS: Clip[] = [
-  {
-    id: 'c1', projectId: 'mock-1', title: 'The Secret to Scalaing', description: 'Alex explains the number one secret.',
-    startTime: 10, endTime: 40, duration: 30, videoUrl: '', thumbnailUrl: '', 
-    aspectRatio: 'VERTICAL_9_16' as any, viralityScore: 95, hookScore: 90, sentimentScore: 0.8, engagementScore: 0.9,
-    transcript: '...', keywords: ['business', 'growth'], topics: ['business'], speakers: ['Alex'], 
-    captions: {}, isEdited: false, customCaption: null, published: false, publishedTo: [],
-    createdAt: new Date(), updatedAt: new Date()
-  },
-  {
-    id: 'c2', projectId: 'mock-1', title: 'Why Most Fails', description: 'Common mistakes entrepreneurs make.',
-    startTime: 120, endTime: 180, duration: 60, videoUrl: '', thumbnailUrl: '', 
-    aspectRatio: 'SQUARE_1_1' as any, viralityScore: 85, hookScore: 80, sentimentScore: -0.2, engagementScore: 0.85,
-    transcript: '...', keywords: ['failure', 'mistakes'], topics: ['business'], speakers: ['Alex'], 
-    captions: {}, isEdited: false, customCaption: null, published: false, publishedTo: [],
-    createdAt: new Date(), updatedAt: new Date()
-  }
-];
+import { formatDuration } from '@/lib/utils';
 
 export default function ProjectPage() {
+  const queryClient = useQueryClient();
   const params = useParams();
   const projectId = params.id as string;
 
-  // In real app, remove the placeholderData
-  const { data: project, isLoading: isProjectLoading } = useQuery({
+  const { data: project, isLoading: isProjectLoading, refetch: refetchProject } = useQuery({
     queryKey: ['project', projectId],
-    queryFn: () => projectApi.getById(projectId).catch(() => MOCK_PROJECT), 
+    queryFn: () => projectApi.getById(projectId),
   });
 
-  const { data: clips, isLoading: isClipsLoading } = useQuery({
+  const { data: clips, isLoading: isClipsLoading, refetch: refetchClips } = useQuery({
     queryKey: ['project-clips', projectId],
-    queryFn: () => clipApi.getByProjectId(projectId).catch(() => MOCK_CLIPS),
+    queryFn: () => clipApi.getByProjectId(projectId),
     enabled: !!project && project.status === 'COMPLETED',
+  });
+
+  // Real-time updates
+  useSocket({
+    projectId,
+    onProcessingUpdate: (update) => {
+      queryClient.setQueryData(['project', update.projectId], (old: any) => {
+        if (!old) return old;
+        return {
+          ...old,
+          status: update.status,
+          progress: update.progress,
+          errorMessage: update.message || old.errorMessage,
+        };
+      });
+    },
+    onClipReady: (event) => {
+      console.log('Clip ready:', event);
+    },
   });
 
   if (isProjectLoading) {
@@ -116,7 +95,10 @@ export default function ProjectPage() {
             </div>
           </div>
           
-          <button className="p-2 rounded-lg border border-border hover:bg-muted transition-colors">
+          <button 
+            onClick={() => { refetchProject(); refetchClips(); }}
+            className="p-2 rounded-lg border border-border hover:bg-muted transition-colors"
+          >
             <RefreshCw className="w-4 h-4 text-muted-foreground" />
           </button>
         </div>
@@ -126,7 +108,7 @@ export default function ProjectPage() {
         {/* Left Column: Video & Status */}
         <div className="lg:col-span-2 space-y-6">
           <VideoPlayer 
-            src={project.videoUrl} 
+            src={project.videoUrl || undefined} 
             poster={project.thumbnailUrl || undefined}
             className="w-full shadow-2xl ring-1 ring-border"
           />

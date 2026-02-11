@@ -2,37 +2,29 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { projectApi } from '@/lib/api/projects'; // Assume exists
-import { cn, formatDuration } from '@/lib/utils';
+import { formatDuration } from '@/lib/utils';
 import Link from 'next/link';
 import { PlusCircle, Search, Calendar, ChevronRight } from 'lucide-react';
-import type { Project } from '@viralclip/shared';
 import { ProcessingStatus } from '@/components/ui/processing-status';
 
-const MOCK_PROJECTS: Project[] = [
-  {
-    id: 'mock-1', userId: 'u1', title: 'Alex Hormozi Interview', description: null,
-    sourceType: 'UPLOAD' as any, sourceUrl: null, videoUrl: '', thumbnailUrl: null,
-    duration: 600, status: 'COMPLETED' as any, progress: 100, errorMessage: null,
-    transcription: null, metadata: null, createdAt: new Date(), updatedAt: new Date()
-  },
-  {
-    id: 'mock-2', userId: 'u1', title: 'Product Launch Webinar', description: null,
-    sourceType: 'YOUTUBE' as any, sourceUrl: 'https://youtube.com/...', videoUrl: '', thumbnailUrl: null,
-    duration: 3600, status: 'ANALYZING' as any, progress: 45, errorMessage: null,
-    transcription: null, metadata: null, createdAt: new Date(Date.now() - 86400000), updatedAt: new Date()
-  },
-  {
-    id: 'mock-3', userId: 'u1', title: 'Team Sync Recording', description: null,
-    sourceType: 'UPLOAD' as any, sourceUrl: null, videoUrl: '', thumbnailUrl: null,
-    duration: 1800, status: 'FAILED' as any, progress: 0, errorMessage: 'Upload interrupted',
-    transcription: null, metadata: null, createdAt: new Date(Date.now() - 172800000), updatedAt: new Date()
-  }
-];
+import { useSocket } from '@/hooks/use-socket';
+import { useQueryClient } from '@tanstack/react-query';
 
 export default function ProjectsPage() {
+  const queryClient = useQueryClient();
+  
+  // Real-time updates for project list
+  useSocket({
+    onProcessingUpdate: (update) => {
+      // Invalidate projects list when any project updates
+      console.log(update);
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+    },
+  });
+
   const { data: projects, isLoading } = useQuery({
     queryKey: ['projects'],
-    queryFn: () => projectApi.getAll().then(res => res.data).catch(() => MOCK_PROJECTS),
+    queryFn: () => projectApi.getAll().then(res => res.data),
   });
 
   return (

@@ -1,5 +1,5 @@
 import { cn, getStatusColor } from '@/lib/utils';
-import { Loader2, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
+import { Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 
 interface ProcessingStatusProps {
   status: string;
