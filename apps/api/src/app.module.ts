@@ -13,6 +13,7 @@ import { QueueModule } from './queue/queue.module';
 import { EventsModule } from './events/events.module';
 import { WorkerModule } from './queue/worker.module';
 import { WinstonLogger } from './logger/logger.service';
+import { VideoModule } from './video/video.module';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { WinstonLogger } from './logger/logger.service';
     QueueModule,
     WorkerModule,
     EventsModule,
+    VideoModule,
   ],
   controllers: [AppController],
   providers: [AppService, WinstonLogger],
