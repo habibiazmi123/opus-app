@@ -48,6 +48,7 @@ venv/
 env/
 ENV/
 .venv
+*.mp4
 
 # Docker
 docker-compose.override.yml
