@@ -10,6 +10,8 @@ import logging
 import redis
 import os
 from app.services.storage import StorageService
+import asyncio
+import requests
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -111,20 +113,20 @@ async def run_processing_pipeline(job_id: str, video_url: str, project_id: str):
         audio_path = f"{temp_dir}/audio.wav"
         
         # 2. Extract Audio
-        update_job_status(job_id, status="TRANSCRIBING", progress=40, message="Extracting audio...")
-        transcription_service.extract_audio(video_path, audio_path)
+        update_job_status(job_id, status="TRANSCRIBING", progress=20, message="Extracting audio...")
+        await asyncio.to_thread(transcription_service.extract_audio, video_path, audio_path)
         
         # 3. Transcribe
         update_job_status(job_id, progress=40, message="Transcribing audio...")
-        result = transcription_service.transcribe(audio_path)
+        result = await asyncio.to_thread(transcription_service.transcribe, audio_path)
         
         # 4. Diarize
         update_job_status(job_id, progress=40, message="Diarizing speakers...")
-        diarization_segments = transcription_service.diarize(audio_path)
+        diarization_segments = await asyncio.to_thread(transcription_service.diarize, audio_path)
         
         # 5. Merge
         update_job_status(job_id, progress=40, message="Merging transcripts...")
-        final_result = transcription_service.merge_diarization(result, diarization_segments)
+        final_result = await asyncio.to_thread(transcription_service.merge_diarization, result, diarization_segments)
         
         logger.info(f"Transcription complete. Speakers found: {len(set(s['speaker'] for s in final_result.get('segments', []) if 'speaker' in s))}")
 
@@ -140,13 +142,13 @@ async def run_processing_pipeline(job_id: str, video_url: str, project_id: str):
         # # 7. Visual Analysis
         update_job_status(job_id, status="ANALYZING", progress=60, message="Analyzing visual scenes...")
         
-        visual_results = visual_service.analyze_video(video_path)
+        visual_results = await asyncio.to_thread(visual_service.analyze_video, video_path)
         logger.info(f"Visual Analysis complete. Scenes: {len(visual_results['scenes'])}")
 
         # # 8. Generate Clips
         update_job_status(job_id, status="GENERATING_CLIPS", progress=80, message="Generating final clips...")
         
-        clips = clipping_service.generate_clips(final_result, analysis_results, visual_results)
+        clips = await asyncio.to_thread(clipping_service.generate_clips, final_result, analysis_results, visual_results)
         logger.info(f"Clip generation complete. Generated {len(clips)} clips.")
 
         # 9. Upload Clips to S3
@@ -157,17 +159,18 @@ async def run_processing_pipeline(job_id: str, video_url: str, project_id: str):
             try:
                 # Render Clip
                 # Returns local paths to mp4 and jpg
-                clip_video_path, clip_thumb_path = clipping_service.render_clip(video_path, clip, temp_dir)
+                clip_video_path, clip_thumb_path = await asyncio.to_thread(clipping_service.render_clip, video_path, clip, temp_dir)
                 
                 # Upload Video
                 if clip_video_path and os.path.exists(clip_video_path):
                     filename = os.path.basename(clip_video_path)
                     s3_key = f"{project_id}/{job_id}/{filename}"
-                    public_url = storage_service.upload_file(
+                    public_url = await asyncio.to_thread(
+                        storage_service.upload_file,
                         clip_video_path, 
                         settings.MINIO_BUCKET_CLIPS, 
                         s3_key,
-                        content_type='video/mp4'
+                        'video/mp4'
                     )
                     clip['videoUrl'] = public_url
                 
@@ -175,11 +178,12 @@ async def run_processing_pipeline(job_id: str, video_url: str, project_id: str):
                 if clip_thumb_path and os.path.exists(clip_thumb_path):
                     thumb_filename = os.path.basename(clip_thumb_path)
                     thumb_key = f"{project_id}/{job_id}/{thumb_filename}"
-                    thumb_url = storage_service.upload_file(
+                    thumb_url = await asyncio.to_thread(
+                        storage_service.upload_file,
                         clip_thumb_path, 
                         settings.MINIO_BUCKET_THUMBNAILS, 
                         thumb_key,
-                        content_type='image/jpeg'
+                        'image/jpeg'
                     )
                     clip['thumbnailUrl'] = thumb_url
                     
@@ -206,7 +210,8 @@ async def run_processing_pipeline(job_id: str, video_url: str, project_id: str):
                 webhook_url = f"{app_settings.API_URL}/internal/webhook/processing-complete"
                 
                 logger.info(f"Sending webhook to: {webhook_url}")
-                response = requests.post(webhook_url, json=payload)
+                # Run blocking request in thread
+                response = await asyncio.to_thread(requests.post, webhook_url, json=payload)
                 
                 if response.status_code in [200, 201]:
                     logger.info(f"Successfully sent clips to backend: {response.status_code}")
@@ -267,5 +272,6 @@ async def get_job_status(job_id: str):
         status=job_data.get("status", "UNKNOWN"),
         progress=progress,
         message=job_data.get("message"),
-        error=job_data.get("error")
+        error=job_data.get("error"),
+        source_video_url=job_data.get("source_video_url")
     )

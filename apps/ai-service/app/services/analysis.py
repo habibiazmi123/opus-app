@@ -1,3 +1,4 @@
+import asyncio
 from google import genai
 from app.config import settings
 import logging
@@ -47,7 +48,10 @@ class AnalysisService:
 
         try:
             logger.info(f"Sending transcript to Gemini ({self.model_name}) for analysis...")
-            response = self.client.models.generate_content(
+            
+            # Run blocking API call in thread
+            response = await asyncio.to_thread(
+                self.client.models.generate_content,
                 model=self.model_name,
                 contents=prompt
             )

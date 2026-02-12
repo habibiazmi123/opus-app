@@ -1,6 +1,6 @@
+from tabnanny import verbose
 import whisper
 import ffmpeg
-import os
 import torch
 from app.config import settings
 import logging
@@ -38,7 +38,7 @@ class TranscriptionService:
         self.load_model()
         
         logger.info(f"Transcribing audio: {audio_path}")
-        result = self.model.transcribe(audio_path, word_timestamps=True)
+        result = self.model.transcribe(audio_path, word_timestamps=True, verbose=True)
         return result
 
     def diarize(self, audio_path: str):
