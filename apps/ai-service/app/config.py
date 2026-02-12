@@ -10,7 +10,19 @@ class Settings(BaseSettings):
     HF_TOKEN: str | None = None
     HF_TOKEN: str | None = None
     GEMINI_API_KEY: str | None = None
-    API_URL: str = "http://localhost:3001" # Default to local NestJS backend
+    API_URL: str = "http://localhost:4000" # Default to local NestJS backend
+
+    REDIS_HOST: str = "localhost"
+    REDIS_PORT: int = 6379
+
+    # MinIO
+    MINIO_ENDPOINT: str = "localhost:9000"
+    MINIO_ACCESS_KEY: str = "minioadmin"
+    MINIO_SECRET_KEY: str = "minioadmin"
+    MINIO_USE_SSL: bool = False
+    MINIO_BUCKET_VIDEOS: str = "videos"
+    MINIO_BUCKET_CLIPS: str = "clips"
+    MINIO_BUCKET_THUMBNAILS: str = "thumbnails"
 
     class Config:
         env_file = ".env"

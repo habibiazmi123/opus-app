@@ -43,6 +43,9 @@ export function VideoUploader({
   } = useForm<YoutubeUrlSchema>({
     resolver: zodResolver(youtubeUrlSchema),
     mode: 'onChange',
+    defaultValues: {
+      youtubeUrl: 'https://www.youtube.com/watch?v=CIeny3apX2s',
+    },
   });
 
   const handleDragOver = (e: React.DragEvent) => {

@@ -7,3 +7,10 @@ class VideoProcessRequest(BaseModel):
 class VideoProcessResponse(BaseModel):
     job_id: str
     status: str
+
+class JobStatusResponse(BaseModel):
+    job_id: str
+    status: str
+    progress: int
+    message: str | None = None
+    error: str | None = None

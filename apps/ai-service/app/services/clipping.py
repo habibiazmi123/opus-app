@@ -1,6 +1,8 @@
 import logging
 import numpy as np
 from rapidfuzz import fuzz
+import ffmpeg
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +48,88 @@ class ClippingService:
                 continue
                 
         return clips
+
+    def render_clip(self, video_path: str, clip_data: dict, output_dir: str):
+        """
+        Render the clip using ffmpeg: trim, crop to 9:16.
+        Returns path to generated video and thumbnail.
+        """
+        try:
+            start = clip_data['start_time']
+            end = clip_data['end_time']
+            duration = end - start
+            crop = clip_data['video_crop']
+            
+            # Output filenames
+            safe_title = "".join([c for c in clip_data['title'] if c.isalnum() or c in (' ', '-', '_')]).strip().replace(' ', '_')[:50]
+            if not safe_title:
+                safe_title = f"clip_{int(start)}_{int(end)}"
+                
+            output_filename = f"{safe_title}.mp4"
+            output_path = os.path.join(output_dir, output_filename)
+            thumb_filename = f"{safe_title}.jpg"
+            thumb_path = os.path.join(output_dir, thumb_filename)
+            
+            # Create output dir if needed
+            os.makedirs(output_dir, exist_ok=True)
+            
+            # Probe input to get dimensions
+            probe = ffmpeg.probe(video_path)
+            video_stream = next((stream for stream in probe['streams'] if stream['codec_type'] == 'video'), None)
+            width = int(video_stream['width'])
+            height = int(video_stream['height'])
+            
+            # Calculate crop parameters in pixels
+            # crop_coords are normalized (0-1)
+            crop_w = int(crop['w'] * width)
+            crop_h = int(crop['h'] * height)
+            crop_x = int(crop['x'] * width)
+            crop_y = int(crop['y'] * height)
+            
+            # Input stream
+            stream = ffmpeg.input(video_path, ss=start, t=duration)
+            
+            # Video filter chain: crop -> scale (optional, keeps resolution for now)
+            video = (
+                stream.video
+                .crop(crop_x, crop_y, crop_w, crop_h)
+                # Ensure even dimensions for some codecs
+                .filter('scale', 'trunc(iw/2)*2', 'trunc(ih/2)*2') 
+            )
+            
+            # Audio stream
+            audio = stream.audio
+            
+            # Output
+            out = ffmpeg.output(
+                video, 
+                audio, 
+                output_path, 
+                vcodec='libx264', 
+                acodec='aac', 
+                strict='experimental'
+            )
+            
+            out.run(overwrite_output=True, capture_stdout=True, capture_stderr=True)
+            
+            # Generate Thumbnail (take middle frame)
+            thumb_time = duration / 2
+            (
+                ffmpeg
+                .input(output_path, ss=thumb_time)
+                .filter('scale', 320, -1) # Resize for thumb
+                .output(thumb_path, vframes=1)
+                .run(overwrite_output=True, capture_stdout=True, capture_stderr=True)
+            )
+            
+            return output_path, thumb_path
+            
+        except ffmpeg.Error as e:
+            logger.error(f"FFmpeg error: {e.stderr.decode('utf8')}")
+            raise e
+        except Exception as e:
+            logger.error(f"Render error: {str(e)}")
+            raise e
 
     def _find_timestamps(self, start_text: str, end_text: str, segments: list):
         """

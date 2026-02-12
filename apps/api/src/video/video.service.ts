@@ -1,12 +1,101 @@
 import { Injectable, Logger } from '@nestjs/common';
-import * as ffmpeg from 'fluent-ffmpeg';
+import * as fs from 'fs';
 import * as path from 'path';
+import ffmpeg from 'fluent-ffmpeg';
+import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
 
 @Injectable()
 export class VideoService {
   private readonly logger = new Logger(VideoService.name);
 
-  async probe(filePath: string): Promise<ffmpeg.FfmpegCommand.FfprobeData> {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storageService: StorageService,
+  ) {}
+
+  async processGeneratedClips(jobId: string, projectId: string, clips: any[]) {
+    this.logger.log(`${jobId} Start processing ${clips.length} clips for Project ${projectId}`);
+
+    try {
+        // 1. Fetch Source Video
+        const project = await this.prisma.project.findUnique({
+            where: { id: projectId }
+        });
+
+        if (!project || !project.videoUrl) {
+            this.logger.error(`Project ${projectId} not found or missing video URL`);
+            return;
+        }
+
+        // Ideally we download the video from S3 to a temp folder here
+        // const videoPath = await this.storageService.download(project.videoUrl);
+        // For local development MVP, we assume videoUrl matches a local path or accessible URL that ffmpeg handles
+        // If Dockerized, ensure paths are mapped. 
+        // For this step, we'll assume project.videoUrl is accessible.
+        const inputPath = project.videoUrl;
+
+        // 2. Process Each Clip
+        for (const [index, clipData] of clips.entries()) {
+            this.logger.log(`Processing clip ${index + 1}/${clips.length}: ${clipData.title}`);
+            
+            // Create a temporary output path
+            const outputFilename = `clip_${projectId}_${index}_${Date.now()}.mp4`;
+            const outputPath = path.join('/tmp', outputFilename); // Ensure /tmp exists or use standard temp dir
+
+            // Convert timestamps to seconds (AI might return strings or numbers)
+            await this.processClip(inputPath, outputPath, {
+                startTime: parseFloat(clipData.start_time),
+                duration: parseFloat(clipData.end_time) - parseFloat(clipData.start_time),
+                // crop: clipData.crop // TODO: AI Service needs to return crop coordinates
+            });
+
+            // 3. Upload to S3 (MinIO)
+            const fileBuffer = fs.readFileSync(outputPath);
+            // bucketClips defaults to 'clips', ensure config matches
+            // We use 'clips' bucket for clips
+            const s3Url = await this.storageService.uploadFile('clips', outputFilename, fileBuffer, 'video/mp4');
+
+            // 4. Save to DB
+            // Map AI generic 'score' to 'viralityScore'
+            await this.prisma.clip.create({
+                data: {
+                    title: clipData.title || `Viral Clip ${index + 1}`,
+                    description: clipData.explanation || '',
+                    startTime: parseFloat(clipData.start_time),
+                    endTime: parseFloat(clipData.end_time),
+                    duration: parseFloat(clipData.end_time) - parseFloat(clipData.start_time),
+                    videoUrl: s3Url, 
+                    thumbnailUrl: s3Url, // Use video URL as thumb for now
+                    viralityScore: parseFloat(clipData.score) || 0,
+                    hookScore: 0,
+                    sentimentScore: 0,
+                    engagementScore: 0,
+                    transcript: clipData.explanation || 'Transcript not available', // Placeholder
+                    captions: {}, // Placeholder
+                    aspectRatio: 'VERTICAL_9_16', // Default
+                    projectId: projectId
+                }
+            });
+            
+            this.logger.log(`Clip saved to DB and MinIO: ${s3Url}`);
+            
+            // Cleanup temp file
+            try {
+                fs.unlinkSync(outputPath);
+            } catch (cleanupErr) {
+                const msg = cleanupErr instanceof Error ? cleanupErr.message : 'Unknown error';
+                this.logger.warn(`Failed to delete temp file ${outputPath}: ${msg}`);
+            }
+        }
+        
+    } catch (error) {
+         const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+         this.logger.error(`Error processing clips: ${errorMessage}`);
+    }
+  }
+
+  async probe(filePath: string): Promise<ffmpeg.FfprobeData> {
     return new Promise((resolve, reject) => {
       ffmpeg.ffprobe(filePath, (err, metadata) => {
         if (err) return reject(err);
@@ -51,10 +140,6 @@ export class VideoService {
         // Escaping can be tricky, so be careful with paths
         // On Windows duplicate backslashes, on Linux/Mac standard paths work
         // Using a simpler approach:
-        command.outputOptions('-vf', `subtitles=${absoluteCaptionPath}:force_style='Fontname=Arial,FontSize=24'`);
-        
-        // Note: Using multiple checks for video filters might overwrite. 
-        // Better construct a filter chain string.
         const filters = [];
         if (options.crop) {
              const { x, y, w, h } = options.crop;
@@ -63,10 +148,6 @@ export class VideoService {
         filters.push(`subtitles=${absoluteCaptionPath}:force_style='Fontname=Arial,FontSize=24,Alignment=2'`); // Alignment 2 is bottom center
         
         // Clear previous video filters call and apply chain
-        // command.videoFilters(filters); 
-        // Wait, fluent-ffmpeg accumulates filters if called multiple times? No, usually replaces.
-        // Let's use complexFilter for safety or chaining.
-        // Actually, chaining strings in .videoFilters() is supported as array or comma separated.
         command.videoFilters(filters);
       }
 
