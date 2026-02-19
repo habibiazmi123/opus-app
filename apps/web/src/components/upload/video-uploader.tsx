@@ -44,7 +44,7 @@ export function VideoUploader({
     resolver: zodResolver(youtubeUrlSchema),
     mode: 'onChange',
     defaultValues: {
-      youtubeUrl: 'https://www.youtube.com/watch?v=CIeny3apX2s',
+      youtubeUrl: 'https://www.youtube.com/watch?v=fDfzSuZS7KU&pp=ugUHEgVlbi1VUw%3D%3D',
     },
   });
 

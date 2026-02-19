@@ -71,8 +71,19 @@ class VisualAnalysisService:
                     results = self.face_detection.process(image)
 
                     if results.detections:
+                        # Select the largest face (most likely the speaker)
+                        best_detection = None
+                        best_area = 0
                         for detection in results.detections:
-                            bboxC = detection.location_data.relative_bounding_box
+                            bbox = detection.location_data.relative_bounding_box
+                            area = bbox.width * bbox.height
+                            if area > best_area:
+                                best_area = area
+                                best_detection = detection
+
+                        if best_detection:
+                            bboxC = best_detection.location_data.relative_bounding_box
+                            face_area = bboxC.width * bboxC.height
                             face_data = {
                                 "timestamp": frame_count / fps,
                                 "box": {
@@ -81,11 +92,10 @@ class VisualAnalysisService:
                                     "w": bboxC.width,
                                     "h": bboxC.height
                                 },
-                                "score": detection.score[0]
+                                "score": best_detection.score[0],
+                                "area": face_area
                             }
-                            # Only keep the most prominent face for now
                             face_timestamps.append(face_data)
-                            break 
 
                 frame_count += 1
 
