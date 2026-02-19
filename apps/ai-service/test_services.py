@@ -231,9 +231,11 @@ def test_clipping_service(transcript_result: dict, analysis_results: list, visua
         start = time.time()
         try:
             transcript_segs = transcript_result.get('segments', [])
+            face_data = visual_results.get('face_timestamps', [])
             video_path, thumb_path = svc.render_clip(
                 VIDEO_PATH, clips[0], clip_output_dir,
-                transcript_segments=transcript_segs
+                transcript_segments=transcript_segs,
+                face_data=face_data
             )
             elapsed = time.time() - start
 

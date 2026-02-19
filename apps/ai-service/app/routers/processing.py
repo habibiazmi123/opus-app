@@ -159,7 +159,10 @@ async def run_processing_pipeline(job_id: str, video_url: str, project_id: str):
             try:
                 # Render Clip
                 # Returns local paths to mp4 and jpg
-                clip_video_path, clip_thumb_path = await asyncio.to_thread(clipping_service.render_clip, video_path, clip, temp_dir)
+                clip_video_path, clip_thumb_path = await asyncio.to_thread(
+                    clipping_service.render_clip, video_path, clip, temp_dir,
+                    face_data=visual_results.get('face_timestamps', [])
+                )
                 
                 # Upload Video
                 if clip_video_path and os.path.exists(clip_video_path):

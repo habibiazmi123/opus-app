@@ -47,7 +47,7 @@ class VisualAnalysisService:
             logger.error(f"Scene detection failed: {str(e)}")
             return []
 
-    def detect_faces(self, video_path: str, sample_rate: int = 30):
+    def detect_faces(self, video_path: str, sample_rate: int = 10):
         """
         Detect faces in video frames.
         Returns a list of timestamps where faces are present.

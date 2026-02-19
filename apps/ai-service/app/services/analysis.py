@@ -26,7 +26,7 @@ class AnalysisService:
             return []
 
         prompt = f"""
-        Analyze the following video transcript and identify 3-5 potential short clips (30-60 seconds) that satisfy these criteria:
+        Analyze the following video transcript and identify 2 potential short clips (30-60 seconds) that satisfy these criteria:
         1.  **Viral Potential**: High likelihood of engagement on TikTok/Reels/Shorts.
         2.  **Strong Hook**: Starts with an attention-grabbing sentence.
         3.  **Coherent**: Standalone segment that makes sense without context.

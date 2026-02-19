@@ -1,4 +1,5 @@
 import logging
+import difflib
 from rapidfuzz import fuzz
 import ffmpeg
 import os
@@ -27,10 +28,12 @@ class ClippingService:
                     continue
                 
                 # 2. Calculate crop coordinates
+                # Calculate 9:16 crop using actual video dimensions
                 crop_coords = self._calculate_crop(
-                    start_time, 
-                    end_time, 
-                    visual_results.get('face_timestamps', [])
+                    start_time, end_time,
+                    visual_results.get('face_timestamps', []),
+                    source_width=None,  # Will use default 16:9 assumption
+                    source_height=None
                 )
                 
                 # 3. Extract word-level segments for captions
@@ -58,7 +61,8 @@ class ClippingService:
     OUTPUT_WIDTH = 1080
     OUTPUT_HEIGHT = 1920
 
-    def render_clip(self, video_path: str, clip_data: dict, output_dir: str, transcript_segments: list = None):
+    def render_clip(self, video_path: str, clip_data: dict, output_dir: str, 
+                     transcript_segments: list = None, face_data: list = None):
         """
         Render the clip using ffmpeg: trim, crop to 9:16, scale to 1080x1920,
         and burn word-synced ASS captions in a single pass.
@@ -68,7 +72,6 @@ class ClippingService:
             start = clip_data['start_time']
             end = clip_data['end_time']
             duration = end - start
-            crop = clip_data['video_crop']
             
             # Output filenames
             safe_title = "".join([c for c in clip_data['title'] if c.isalnum() or c in (' ', '-', '_')]).strip().replace(' ', '_')[:50]
@@ -83,17 +86,33 @@ class ClippingService:
             # Create output dir if needed
             os.makedirs(output_dir, exist_ok=True)
             
-            # Probe input to get dimensions
+            # Probe input to get actual dimensions
             probe = ffmpeg.probe(video_path)
             video_stream = next((stream for stream in probe['streams'] if stream['codec_type'] == 'video'), None)
             width = int(video_stream['width'])
             height = int(video_stream['height'])
+            
+            logger.info(f"Source video: {width}x{height}")
+            
+            # Recalculate crop with actual video dimensions and face data
+            if face_data is not None:
+                crop = self._calculate_crop(
+                    start, end, face_data,
+                    source_width=width, source_height=height
+                )
+                logger.info(f"Recalculated crop with {len(face_data)} face detections: x={crop['x']:.3f} w={crop['w']:.3f}")
+            else:
+                # Fallback to pre-computed crop
+                crop = clip_data['video_crop']
+                logger.info(f"Using pre-computed crop: x={crop['x']:.3f} w={crop['w']:.3f}")
             
             # Calculate crop parameters in pixels
             crop_w = int(crop['w'] * width)
             crop_h = int(crop['h'] * height)
             crop_x = int(crop['x'] * width)
             crop_y = int(crop['y'] * height)
+            
+            logger.info(f"Crop pixels: x={crop_x}, y={crop_y}, w={crop_w}, h={crop_h}")
             
             # Prepare word segments for captions
             word_segs = clip_data.get('word_segments', [])
@@ -108,10 +127,10 @@ class ClippingService:
                 )
                 logger.info(f"Generated ASS captions: {ass_path}")
             
-            # Input stream
+            # Input stream — use input seeking for speed
             stream = ffmpeg.input(video_path, ss=start, t=duration)
             
-            # Video filter chain: crop -> scale to 1080x1920
+            # Video filter chain: crop -> scale -> reset PTS -> burn captions
             video = (
                 stream.video
                 .crop(crop_x, crop_y, crop_w, crop_h)
@@ -119,13 +138,15 @@ class ClippingService:
                         force_original_aspect_ratio='decrease')
                 .filter('pad', self.OUTPUT_WIDTH, self.OUTPUT_HEIGHT,
                         '(ow-iw)/2', '(oh-ih)/2')
+                .filter('setpts', 'PTS-STARTPTS')  # Reset video PTS to 0 for subtitle sync
             )
             
             # Burn ASS captions onto video
             if ass_path and os.path.exists(ass_path):
                 video = video.filter('ass', ass_path)
             
-            audio = stream.audio
+            # Reset audio PTS to match video
+            audio = stream.audio.filter('asetpts', 'PTS-STARTPTS')
             
             out = ffmpeg.output(
                 video, audio, output_path,
@@ -301,18 +322,26 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         
         return start_time, end_time
 
-    def _calculate_crop(self, start: float, end: float, face_data: list):
+    def _calculate_crop(self, start: float, end: float, face_data: list,
+                         source_width: int = None, source_height: int = None):
         """
         Calculate 9:16 crop coordinates centered on the speaker's face.
-        Uses area×confidence weighting and EMA smoothing.
+        Uses weighted median for robust centering and dynamic crop width.
         Returns {x, y, w, h} normalized (0-1).
         """
-        # 9:16 aspect ratio: crop width relative to 16:9 frame
-        target_w = 9 / 16  # 0.5625 of height — but we express as fraction of width
-        # For a 16:9 source, 9:16 crop width = (9/16) * height / width
-        # = (9/16) * (9/16) * width / width ≈ 0.316 of width
-        target_w_norm = 0.316
+        # Compute crop width from actual video dimensions
+        if source_width and source_height:
+            # 9:16 output: crop_pixel_w = source_height * 9 / 16
+            # Normalized: crop_w_norm = (source_height * 9 / 16) / source_width
+            target_w_norm = (source_height * 9 / 16) / source_width
+            target_w_norm = min(target_w_norm, 1.0)  # Can't exceed frame
+        else:
+            # Default for 16:9 source (1920x1080)
+            # crop_pixel_w = 1080 * 9/16 = 607.5
+            # target_w_norm = 607.5 / 1920 ≈ 0.316
+            target_w_norm = 0.316
         
+        # Filter face detections within clip time range
         relevant = [
             f for f in face_data 
             if start <= f['timestamp'] <= end
@@ -321,72 +350,80 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if not relevant:
             # Default: center crop
             return {
-                "x": 0.5 - (target_w_norm / 2), 
+                "x": max(0.0, 0.5 - (target_w_norm / 2)), 
                 "y": 0.0, 
                 "w": target_w_norm, 
                 "h": 1.0
             }
         
-        # Sort by timestamp for EMA smoothing
-        relevant.sort(key=lambda f: f['timestamp'])
-        
-        # Weighted face center (area × confidence)
-        ema_alpha = 0.3  # Smoothing factor: higher = more responsive, lower = smoother
-        smoothed_x = None
-        smoothed_y = None
+        # Compute weighted median of face center X positions
+        # Weighted median is more robust than EMA (ignores outliers)
+        face_positions = []
+        weights = []
         
         for f in relevant:
             box = f['box']
             face_cx = box['x'] + box['w'] / 2
-            face_cy = box['y'] + box['h'] / 2
-            
-            # Weight by area × confidence (larger, more confident faces = more influence)
             weight = f.get('area', box['w'] * box['h']) * f.get('score', 0.5)
-            
-            if smoothed_x is None:
-                smoothed_x = face_cx
-                smoothed_y = face_cy
-            else:
-                # EMA with weight-adjusted alpha
-                alpha = min(ema_alpha * (1 + weight * 2), 0.8)
-                smoothed_x = alpha * face_cx + (1 - alpha) * smoothed_x
-                smoothed_y = alpha * face_cy + (1 - alpha) * smoothed_y
+            face_positions.append(face_cx)
+            weights.append(weight)
         
-        # Center crop horizontally on smoothed face position
-        x = smoothed_x - (target_w_norm / 2)
+        # Weighted median calculation
+        median_x = self._weighted_median(face_positions, weights)
+        
+        # Center crop on face with padding
+        # Keep face within center 60% of crop (not at edges)
+        # This means face_cx should be between crop_x + 0.2*crop_w and crop_x + 0.8*crop_w
+        x = median_x - (target_w_norm / 2)
         x = max(0.0, min(1.0 - target_w_norm, x))
-        
-        # Center crop vertically — adjust if face is in upper/lower third
-        # Target height covers full frame by default, but shift if face is off-center
-        target_h_norm = 1.0
-        y = 0.0
-        
-        # If face Y center is significantly off from vertical center, shift crop
-        if smoothed_y < 0.35:
-            # Face near top — shift crop up
-            y = 0.0
-            target_h_norm = 1.0
-        elif smoothed_y > 0.65:
-            # Face near bottom — keep full height but this is rare for talking head
-            y = 0.0
-            target_h_norm = 1.0
         
         return {
             "x": x,
-            "y": y,
+            "y": 0.0,
             "w": target_w_norm,
-            "h": target_h_norm
+            "h": 1.0
         }
+
+    @staticmethod
+    def _weighted_median(values: list, weights: list) -> float:
+        """Compute weighted median of values."""
+        if not values:
+            return 0.5
+        if len(values) == 1:
+            return values[0]
+        
+        # Sort by value, keeping weights aligned
+        pairs = sorted(zip(values, weights), key=lambda p: p[0])
+        values_sorted = [p[0] for p in pairs]
+        weights_sorted = [p[1] for p in pairs]
+        
+        total_weight = sum(weights_sorted)
+        if total_weight == 0:
+            return values_sorted[len(values_sorted) // 2]
+        
+        cumulative = 0
+        for i, (v, w) in enumerate(zip(values_sorted, weights_sorted)):
+            cumulative += w
+            if cumulative >= total_weight / 2:
+                return v
+        
+        return values_sorted[-1]
 
     def _extract_word_segments(self, start_time: float, end_time: float, segments: list):
         """
         Extract word-level timestamps from transcript segments within a clip's time range.
+        Corrects word spellings using segment-level text.
         Returns list of {word, start, end} dicts.
         """
         words = []
         for seg in segments:
+            seg_text = seg.get('text', '').strip()
             seg_words = seg.get('words', [])
-            for w in seg_words:
+            
+            # Correct word spellings using segment text
+            corrected_words = self._correct_word_spellings(seg_words, seg_text)
+            
+            for w in corrected_words:
                 w_start = w.get('start', 0)
                 w_end = w.get('end', 0)
                 word_text = w.get('word', '').strip()
@@ -402,3 +439,42 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         # Sort by start time
         words.sort(key=lambda w: w['start'])
         return words
+
+    @staticmethod
+    def _correct_word_spellings(word_list: list, segment_text: str) -> list:
+        """
+        Fix word-level typos using the more accurate segment-level text.
+        Whisper's segment text is often more accurate than individual word tokens.
+        Uses difflib to align and replace misspelled words.
+        """
+        if not word_list or not segment_text:
+            return word_list
+        
+        # Split segment text into reference words
+        ref_words = segment_text.split()
+        word_tokens = [w.get('word', '').strip() for w in word_list]
+        
+        if not ref_words or not word_tokens:
+            return word_list
+        
+        # Use SequenceMatcher to align word tokens with reference words
+        matcher = difflib.SequenceMatcher(None, 
+            [w.lower() for w in word_tokens],
+            [w.lower() for w in ref_words]
+        )
+        
+        corrected = list(word_list)  # shallow copy
+        
+        for op, i1, i2, j1, j2 in matcher.get_opcodes():
+            if op == 'equal':
+                # Words match — keep original but use reference case/spelling
+                for i, j in zip(range(i1, i2), range(j1, j2)):
+                    corrected[i] = {**corrected[i], 'word': ref_words[j]}
+            elif op == 'replace' and (i2 - i1) == (j2 - j1):
+                # Same count — 1:1 replacement with correct spelling
+                for i, j in zip(range(i1, i2), range(j1, j2)):
+                    corrected[i] = {**corrected[i], 'word': ref_words[j]}
+            # For insert/delete mismatches, keep original words
+            # (timestamps wouldn't match anyway)
+        
+        return corrected
